@@ -232,6 +232,8 @@ struct xburst_mxu3_state {
 	u32 mcsr;
 	/* the task has taken the unit, so signal frames carry its state */
 	bool used;
+	/* a kernel thread inside kernel_mxuv3_begin(): switch_to() saves */
+	bool kernel;
 };
 #endif
 

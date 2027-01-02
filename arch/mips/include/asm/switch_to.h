@@ -100,6 +100,12 @@ do {									\
 # define __sanitize_fcr31(next) do { (void) (next); } while (0)
 #endif
 
+#ifdef CONFIG_INGENIC_XBURST_MXU3
+# define __switch_kernel_simd(prev, next) xburst_mxu3_switch_kernel(prev, next)
+#else
+# define __switch_kernel_simd(prev, next) do { (void) (prev); (void) (next); } while (0)
+#endif
+
 /*
  * For newly created kernel threads switch_to() will return to
  * ret_from_kernel_thread, newly created user threads to ret_from_fork.
@@ -129,6 +135,7 @@ do {									\
 		    !cop2_lazy_restore) {				\
 			cop2_restore(next);				\
 		}							\
+		__switch_kernel_simd(prev, next);			\
 		write_c0_status(status);				\
 	}								\
 	__clear_r5_hw_ll_bit();						\

@@ -56,6 +56,19 @@ int xburst_mxu3_restore_sigctx(void __user *buf, unsigned int size);
 const struct cpumask *xburst_mxu3_task_cpus(struct task_struct *p,
 					    const struct cpumask *all);
 void xburst_mxu3_exec(void);
+
+/*
+ * A kernel thread may be switched out inside a SIMD section. It does not trap to
+ * get its registers back lazily, so they are put back here. Status.CU2 is set
+ * by the caller; the thread's own copy of it travels with resume().
+ */
+#define xburst_mxu3_switch_kernel(prev, next)				\
+do {									\
+	if (unlikely((prev)->thread.mxu3.kernel))			\
+		xburst_mxu3_save(&(prev)->thread.mxu3);			\
+	if (unlikely((next)->thread.mxu3.kernel))			\
+		xburst_mxu3_restore(&(next)->thread.mxu3);		\
+} while (0)
 #endif
 
 #if defined(CONFIG_INGENIC_XBURST_MXU2) && defined(CONFIG_INGENIC_XBURST_MXU3)

@@ -64,6 +64,9 @@ static struct cpumask xburst_mxu3_cpus;
 /* some CPU lacks the unit; set once, before user space can run */
 static bool xburst_mxu3_asymmetric;
 
+/* every CPU has been looked at and has the unit */
+static bool xburst_mxu3_everywhere;
+
 static bool mxu3_cpu_has_unit(void)
 {
 	return read_c0_config1() & MIPS_CONF1_C2;
@@ -144,6 +147,11 @@ asmlinkage void do_mxu3_fpe(struct pt_regs *regs)
  * below loads them lazily and nothing saves them on kernel entry), so the
  * section keeps them in a per-CPU buffer and puts them back at the end.
  * Preemption stays off in between: the buffer belongs to the CPU.
+ *
+ * A kernel thread owns no user registers, so there is nothing to keep, and
+ * switch_to() saves and restores the section's own registers when the thread
+ * is preempted. The T41 ISP firmware spends 4 ms per picture in one section.
+ * This needs the unit on every CPU, so not on the T40. Sections do not nest.
  */
 static DEFINE_PER_CPU(struct xburst_mxu3_state, kernel_mxu3_ctx);
 static DEFINE_PER_CPU(unsigned int, kernel_mxu3_status);
@@ -151,11 +159,26 @@ static DEFINE_PER_CPU(unsigned int, kernel_mxu3_status);
 /*
  * Returns -ENODEV, with preemption still on and no section open, when the CPU
  * has no MXU3 (T40 CPU1): the caller must use its scalar fallback and not call
- * kernel_mxuv3_end().
+ * kernel_mxuv3_end(). Returns -EBUSY, with the first section still open, to a
+ * kernel thread that is already inside one; that is a bug in the caller.
  */
 int kernel_mxuv3_begin_partial(unsigned int num_regs)
 {
 	unsigned int status;
+
+	if (in_task() && (current->flags & PF_KTHREAD) &&
+	    READ_ONCE(xburst_mxu3_everywhere)) {
+		if (WARN_ON_ONCE(current->thread.mxu3.kernel))
+			return -EBUSY;
+
+		/* Status is read and written back: stay on this CPU */
+		preempt_disable();
+		mxu3_enable();
+		current->thread.mxu3.kernel = true;
+		preempt_enable();
+
+		return 0;
+	}
 
 	/* One buffer per CPU: a section must not nest in interrupt context */
 	WARN_ON_ONCE(!in_task());
@@ -174,6 +197,16 @@ EXPORT_SYMBOL_GPL(kernel_mxuv3_begin_partial);
 
 void kernel_mxuv3_end(void)
 {
+	if (in_task() && current->thread.mxu3.kernel) {
+		preempt_disable();
+		current->thread.mxu3.kernel = false;
+		clear_c0_status(ST0_CU2);
+		_ehb();
+		preempt_enable();
+
+		return;
+	}
+
 	xburst_mxu3_restore(this_cpu_ptr(&kernel_mxu3_ctx));
 	write_c0_status(__this_cpu_read(kernel_mxu3_status));
 	preempt_enable();
@@ -346,6 +379,7 @@ static int xburst_mxu3_cpu_online(unsigned int cpu)
 	} else {
 		cpumask_clear_cpu(cpu, &xburst_mxu3_cpus);
 		WRITE_ONCE(xburst_mxu3_asymmetric, true);
+		WRITE_ONCE(xburst_mxu3_everywhere, false);
 		pr_info("XBurst MXU3 absent on CPU%u (Config1 %08x): tasks using it are kept off it\n",
 			cpu, read_c0_config1());
 	}
@@ -384,10 +418,16 @@ early_initcall(xburst_mxu3_init);
 
 static int __init xburst_mxu3_hotplug_init(void)
 {
+	int ret;
+
 	if (!xburst_mxu3_present)
 		return 0;
 
-	return cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "mips/ingenic-mxu3:online",
-				 xburst_mxu3_cpu_online, NULL);
+	ret = cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "mips/ingenic-mxu3:online",
+				xburst_mxu3_cpu_online, NULL);
+	if (ret >= 0 && !xburst_mxu3_asymmetric)
+		WRITE_ONCE(xburst_mxu3_everywhere, true);
+
+	return ret;
 }
 late_initcall(xburst_mxu3_hotplug_init);

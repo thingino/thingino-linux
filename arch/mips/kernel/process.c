@@ -155,6 +155,11 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
 	clear_tsk_thread_flag(p, TIF_FPUBOUND);
 #endif /* CONFIG_MIPS_MT_FPAFF */
 
+#ifdef CONFIG_INGENIC_XBURST_MXU3
+	/* a SIMD section of the parent is not one of the child */
+	p->thread.mxu3.kernel = false;
+#endif
+
 	if (unlikely(args->fn)) {
 		/* kernel thread */
 		unsigned long status = p->thread.cp0_status;
