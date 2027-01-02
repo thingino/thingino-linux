@@ -1511,7 +1511,7 @@ next_page:
 				subpage = page + j;
 				pages[i + j] = subpage;
 				flush_anon_page(vma, subpage, start + j * PAGE_SIZE);
-				flush_dcache_page(subpage);
+				flush_gup_page(subpage);
 			}
 		}
 

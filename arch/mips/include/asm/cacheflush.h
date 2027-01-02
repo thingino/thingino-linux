@@ -88,6 +88,22 @@ static inline void flush_dcache_page(struct page *page)
 		__flush_icache_written_folio(folio);
 }
 
+/*
+ * Nothing has been written to the page yet, so there is nothing to flush from
+ * the I-cache. But the caller may write to it, and not every caller flushes
+ * afterwards: uprobes leave that to set_pte_at(). Clear the mark for them.
+ */
+static inline void flush_gup_page(struct page *page)
+{
+	struct folio *folio = page_folio(page);
+
+	if (cpu_has_dc_aliases)
+		__flush_dcache_folio_pages(folio, page, 1);
+	else if (!cpu_has_ic_fills_f_dc && folio_test_icache_clean(folio))
+		folio_clear_icache_clean(folio);
+}
+#define flush_gup_page flush_gup_page
+
 #define flush_dcache_mmap_lock(mapping)		do { } while (0)
 #define flush_dcache_mmap_unlock(mapping)	do { } while (0)
 

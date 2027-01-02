@@ -17,6 +17,14 @@ static inline void flush_dcache_folio(struct folio *folio)
 #define flush_dcache_folio flush_dcache_folio
 #endif /* ARCH_IMPLEMENTS_FLUSH_DCACHE_PAGE */
 
+/*
+ * For a page that get_user_pages() returns: nobody has written to it through
+ * its kernel address yet, but the caller may.
+ */
+#ifndef flush_gup_page
+#define flush_gup_page(page)	flush_dcache_page(page)
+#endif
+
 #ifndef flush_icache_pages
 static inline void flush_icache_pages(struct vm_area_struct *vma,
 				     struct page *page, unsigned int nr)
